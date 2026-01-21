@@ -5,7 +5,7 @@ for educational purposes and visual programming.
 """
 
 class Player:
-    """Represents the player character in the game."""
+    """Represents the red stickman player character in the game."""
     
     def __init__(self, x, y, width=30, height=40):
         self.x = x
@@ -17,7 +17,8 @@ class Player:
         self.jumping = False
         self.direction = 1  # 1 for right, -1 for left
         self.speed = 5
-        self.jump_strength = 12
+        self.jump_strength = 7  # Jumps approximately 1 player height
+        self.dropping = False  # Whether player is dropping through platforms
     
     def move_left(self):
         """Move player left."""
@@ -38,6 +39,14 @@ class Player:
         if not self.jumping:
             self.velocity_y = -self.jump_strength
             self.jumping = True
+    
+    def start_drop(self):
+        """Begin dropping down through platforms."""
+        self.dropping = True
+    
+    def stop_drop(self):
+        """Stop dropping through platforms."""
+        self.dropping = False
     
     def update(self, gravity=0.6):
         """Update player position and physics."""
@@ -116,16 +125,16 @@ class Enemy:
 
 
 class Collectible:
-    """Represents a collectible item in the game."""
+    """Represents a collectible puppy in the game."""
     
     def __init__(self, x, y):
         self.x = x
         self.y = y
         self.collected = False
-        self.point_value = 10
+        self.point_value = 10  # Puppies worth 10 points
     
     def check_collision(self, player):
-        """Check if player collects this item."""
+        """Check if player collects this puppy."""
         if not self.collected:
             if (player.x < self.x + 20 and
                 player.x + player.width > self.x and
@@ -136,8 +145,56 @@ class Collectible:
         return False
     
     def get_points(self):
-        """Return points for this collectible."""
+        """Return points for collecting this puppy."""
         return self.point_value
+
+
+class Obstacle:
+    """Represents an obstacle (spike) in the game."""
+    
+    def __init__(self, x, y, obstacle_type='spike'):
+        self.x = x
+        self.y = y
+        self.type = obstacle_type
+        self.width = 15
+        self.height = 15
+    
+    def check_collision(self, player):
+        """Check if player collides with this obstacle."""
+        if (player.x < self.x + self.width and
+            player.x + player.width > self.x and
+            player.y < self.y + self.height and
+            player.y + player.height > self.y):
+            return True
+        return False
+
+
+class Stair:
+    """Represents a staircase for climbing between levels."""
+    
+    def __init__(self, x, y, width, height, direction='down'):
+        self.x = x
+        self.y = y
+        self.width = width
+        self.height = height
+        self.direction = direction  # 'up' or 'down'
+        self.step_width = 15
+        self.step_height = 15
+    
+    def get_steps(self):
+        """Return list of individual step platforms."""
+        steps = []
+        num_steps = int(self.height / self.step_height)
+        for i in range(num_steps):
+            step_x = self.x + (i * self.step_width)
+            step_y = self.y + (i * self.step_height)
+            steps.append({
+                'x': step_x,
+                'y': step_y,
+                'width': self.step_width,
+                'height': self.step_height
+            })
+        return steps
 
 
 class GameLevel:
@@ -148,6 +205,8 @@ class GameLevel:
         self.platforms = []
         self.enemies = []
         self.collectibles = []
+        self.obstacles = []
+        self.stairs = []
         self.goal = None
         self.player = None
         self.score = 0
@@ -164,13 +223,25 @@ class GameLevel:
         return enemy
     
     def add_collectible(self, x, y):
-        """Add a collectible to the level."""
+        """Add a collectible puppy to the level."""
         collectible = Collectible(x, y)
         self.collectibles.append(collectible)
         return collectible
     
+    def add_obstacle(self, x, y, obstacle_type='spike'):
+        """Add an obstacle to the level."""
+        obstacle = Obstacle(x, y, obstacle_type)
+        self.obstacles.append(obstacle)
+        return obstacle
+    
+    def add_stair(self, x, y, width, height, direction='down'):
+        """Add a staircase to the level."""
+        stair = Stair(x, y, width, height, direction)
+        self.stairs.append(stair)
+        return stair
+    
     def set_goal(self, x, y):
-        """Set the goal position for this level."""
+        """Set the goal position (dungeon door) for this level."""
         self.goal = (x, y)
     
     def update(self):
@@ -178,29 +249,38 @@ class GameLevel:
         if self.player:
             self.player.update()
             
-            # Check platform collisions
-            for platform in self.platforms:
-                if platform.check_collision(self.player):
-                    platform.land_player(self.player)
+            # Check platform collisions (unless dropping)
+            if not self.player.dropping:
+                for platform in self.platforms:
+                    if platform.check_collision(self.player):
+                        platform.land_player(self.player)
             
             # Update enemies
             for enemy in self.enemies:
                 enemy.update()
                 if enemy.check_collision(self.player):
-                    if self.player.velocity_y > 0:
+                    if self.player.velocity_y > 0 and self.player.y + self.player.height - enemy.y < 15:
+                        # Jumped on enemy
                         enemy.deactivate()
                         self.score += 100
                     else:
-                        return False  # Player hit
+                        # Hit by enemy
+                        return False
             
-            # Check collectibles
+            # Check obstacle collisions
+            for obstacle in self.obstacles:
+                if obstacle.check_collision(self.player):
+                    # Hit obstacle
+                    return False
+            
+            # Check collectibles (puppies)
             for collectible in self.collectibles:
                 if collectible.check_collision(self.player):
                     self.score += collectible.get_points()
             
-            # Check goal
+            # Check goal (dungeon door)
             if self.goal:
-                if (self.player.x < self.goal[0] + 40 and
+                if (self.player.x < self.goal[0] + 50 and
                     self.player.x + self.player.width > self.goal[0] and
                     self.player.y < self.goal[1] + 40 and
                     self.player.y + self.player.height > self.goal[1]):
@@ -266,31 +346,64 @@ class Game:
 
 # Example usage for creating a level with EduBlocks
 def create_example_level():
-    """Create an example level for demonstration."""
+    """Create an example multi-story level for demonstration."""
     game = Game()
     
-    # Create Level 1
+    # Create Level 1 - Multi-story platformer with stairs
     level1 = game.create_level(1)
     
-    # Add platforms
-    level1.add_platform(0, 560, 800, 40)      # Ground
-    level1.add_platform(150, 480, 200, 20)    # Platform 1
-    level1.add_platform(450, 400, 200, 20)    # Platform 2
-    level1.add_platform(700, 350, 100, 20)    # Platform 3
+    # Add platforms (5 levels)
+    level1.add_platform(0, 120, 140, 20)      # Top level left
+    level1.add_platform(250, 120, 550, 20)    # Top level right
+    level1.add_platform(0, 200, 190, 20)      # Second level left
+    level1.add_platform(250, 200, 550, 20)    # Second level right
+    level1.add_platform(100, 280, 200, 20)    # Third level left
+    level1.add_platform(450, 280, 350, 20)    # Third level right
+    level1.add_platform(0, 360, 330, 20)      # Fourth level left
+    level1.add_platform(450, 360, 350, 20)    # Fourth level right
+    level1.add_platform(100, 440, 400, 20)    # Fifth level left
+    level1.add_platform(600, 440, 200, 20)    # Fifth level right
+    level1.add_platform(0, 520, 800, 80)      # Ground level
+    
+    # Add stairs for navigation
+    level1.add_stair(140, 140, 50, 60, 'down')
+    level1.add_stair(190, 220, 60, 60, 'down')
+    level1.add_stair(100, 300, 50, 60, 'down')
+    level1.add_stair(330, 380, 120, 60, 'down')
+    level1.add_stair(50, 460, 50, 60, 'down')
+    level1.add_stair(700, 460, 50, 60, 'down')
     
     # Add enemies
-    level1.add_enemy(200, 420, speed=2)
+    level1.add_enemy(300, 160, speed=2)
+    level1.add_enemy(150, 240, speed=1.5)
+    level1.add_enemy(550, 320, speed=2)
+    level1.add_enemy(200, 400, speed=1.5)
     
-    # Add collectibles
-    level1.add_collectible(250, 440)
-    level1.add_collectible(550, 360)
-    level1.add_collectible(750, 310)
+    # Add collectible puppies
+    level1.add_collectible(60, 80)
+    level1.add_collectible(400, 100)
+    level1.add_collectible(50, 160)
+    level1.add_collectible(300, 240)
+    level1.add_collectible(200, 320)
+    level1.add_collectible(600, 320)
+    level1.add_collectible(150, 400)
     
-    # Set goal
-    level1.set_goal(700, 290)
+    # Add spike obstacles
+    level1.add_obstacle(350, 110, 'spike')
+    level1.add_obstacle(100, 190, 'spike')
+    level1.add_obstacle(550, 190, 'spike')
+    level1.add_obstacle(200, 270, 'spike')
+    level1.add_obstacle(600, 270, 'spike')
+    level1.add_obstacle(250, 350, 'spike')
+    level1.add_obstacle(700, 350, 'spike')
+    level1.add_obstacle(300, 430, 'spike')
+    level1.add_obstacle(650, 430, 'spike')
     
-    # Create player
-    level1.player = Player(50, 480)
+    # Set dungeon door goal
+    level1.set_goal(375, 480)
+    
+    # Create player and start level
+    level1.player = Player(50, 80)
     
     return game
 
